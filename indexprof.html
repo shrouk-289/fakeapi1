@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="ar">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FakeStore Products — Cards</title>
+  <style>
+    :root{--bg:#f6f7fb;--card:#ffffff;--muted:#6b7280;--accent:#0f172a}
+    *{box-sizing:border-box}
+    body{font-family:Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; margin:0; background:var(--bg); color:var(--accent); padding:24px}
+    .container{max-width:1100px;margin:0 auto}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+    h1{font-size:20px;margin:0}
+    .controls{display:flex;gap:8px;align-items:center}
+    .search{padding:8px 12px;border-radius:8px;border:1px solid #e6e9ef;background:white}
+    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px}
+    .card{background:var(--card);border-radius:12px;padding:12px;box-shadow:0 6px 18px rgba(12,20,40,0.06);display:flex;flex-direction:column;gap:8px;min-height:320px}
+    .imgwrap{height:160px;display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:8px;background:#fbfdff}
+    .imgwrap img{max-width:100%;max-height:100%;object-fit:contain}
+    .title{font-weight:600;font-size:14px;line-height:1.25;height:40px;overflow:hidden}
+    .category{font-size:12px;color:var(--muted)}
+    .price{font-weight:700;font-size:16px}
+    .desc{font-size:13px;color:var(--muted);flex-grow:1;overflow:hidden}
+    .meta{display:flex;justify-content:space-between;align-items:center;gap:8px}
+    .btn{padding:8px 10px;border-radius:8px;border:0;background:#111827;color:white;cursor:pointer}
+    .loading, .error{text-align:center;padding:18px;background:linear-gradient(90deg,#fff,#f7fafc);border-radius:10px}
+    @media (max-width:420px){body{padding:12px}.imgwrap{height:140px}}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>FakeStore API</h1>
+      <div class="controls">
+        <input id="search" class="search" placeholder="ابحث بالعنوان أو الفئة" />
+        <select id="categoryFilter" class="search">
+          <option value="">all versions</option>
+        </select>
+      </div>
+    </header>
+
+    <div id="status" class="loading">loading</div>
+    <main id="grid" class="grid" aria-live="polite"></main>
+  </div>
+
+  <script>
+    const API = 'https://fakestoreapi.com/products'
+    const grid = document.getElementById('grid')
+    const status = document.getElementById('status')
+    const searchInput = document.getElementById('search')
+    const categoryFilter = document.getElementById('categoryFilter')
+
+    let products = []
+
+    
+    function truncate(s, n=110){
+         return s.length>n ? s.slice(0,n).trim() + '...' : s
+    }
+
+    async function fetchProducts(){
+      try{
+        status.textContent = 'loading'
+        const res = await fetch(API)
+        if(!res.ok) throw new Error('Network response not OK')
+        products = await res.json()
+        if(!Array.isArray(products)) throw new Error('Unexpected response format')
+        populateCategories(products)
+        renderGrid(products)
+        status.style.display = 'none'
+      }catch(err){
+        console.error(err)
+        status.className = 'error'
+        status.textContent = 'error ,try again'
+      }
+    }
+
+    function populateCategories(list){
+      const cats = Array.from(new Set(list.map(p=>p.category))).sort()
+      for(const c of cats){
+        const opt = document.createElement('option')
+        opt.value = c
+        opt.textContent = c
+        categoryFilter.appendChild(opt)
+      }
+    }
+
+    function makeCard(p){
+      const el = document.createElement('article')
+      el.className = 'card'
+      el.innerHTML = `
+        <div class="imgwrap"><img src="${p.image}" alt="${escapeHtml(p.title)}" loading="lazy"></div>
+        <div class="category">${escapeHtml(p.category)}</div>
+        <div class="title">${escapeHtml(p.title)}</div>
+        <div class="desc">${escapeHtml(truncate(p.description, 100))}</div>
+        <div class="meta">
+          <div class="price">$${Number(p.price).toFixed(2)}</div>
+          <button class="btn" data-id="${p.id}">View</button>
+        </div>`
+      return el
+    }
+
+    // render grid
+    function renderGrid(list){
+      grid.innerHTML = ''
+      if(list.length === 0){
+        status.style.display = 'block'
+        status.className = 'loading'
+        status.textContent = 'error'
+        return
+      }
+      status.style.display = 'none'
+      const frag = document.createDocumentFragment()
+      for(const p of list){
+        frag.appendChild(makeCard(p))
+      }
+      grid.appendChild(frag)
+    }
+
+    // simple XSS-safe escape for text nodes
+    function escapeHtml(str){
+      if(!str) return ''
+      return String(str)
+        .replace(/&/g,'&amp;')
+        .replace(/</g,'&lt;')
+        .replace(/>/g,'&gt;')
+        .replace(/"/g,'&quot;')
+        .replace(/'/g,'&#39;')
+    }
+
+    // search + filter
+    function applyFilters(){
+      const q = searchInput.value.trim().toLowerCase()
+      const cat = categoryFilter.value
+      const filtered = products.filter(p=>{
+        const matchesQ = q === '' || p.title.toLowerCase().includes(q) || p.description.toLowerCase().includes(q)
+        const matchesCat = !cat || p.category === cat
+        return matchesQ && matchesCat
+      })
+      renderGrid(filtered)
+    }
+
+    // event listeners
+    searchInput.addEventListener('input', debounce(applyFilters, 250))
+    categoryFilter.addEventListener('change', applyFilters)
+
+    grid.addEventListener('click', (e)=>{
+      const btn = e.target.closest('button[data-id]')
+      if(!btn) return
+      const id = btn.dataset.id
+      const p = products.find(x=>String(x.id) === String(id))
+      if(!p) return
+      // show quick modal using alert (keeps code simple) — you can replace with custom modal
+      alert(`${p.title}\n\n${p.description}\n\nCategory: ${p.category} — Price: $${Number(p.price).toFixed(2)}`)
+    })
+
+    // small debounce util
+    function debounce(fn, wait=200){
+      let t
+      return (...args)=>{ clearTimeout(t); t = setTimeout(()=>fn(...args), wait) }
+    }
+
+    // start
+    fetchProducts()
+  </script>
+</body>
+</html>
